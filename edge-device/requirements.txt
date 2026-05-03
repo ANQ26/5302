@@ -1,0 +1,6 @@
+numpy>=1.20.0
+requests>=2.25.0
+scipy>=1.6.0
+pyaudio>=0.2.11
+tensorflow>=2.8.0
+tensorflow-hub>=0.12.0

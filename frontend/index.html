@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>环境噪声污染监测系统</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            color: #ffffff;
+            overflow: hidden;
+        }
+
+        .dashboard-container {
+            display: grid;
+            grid-template-columns: 300px 1fr 300px;
+            grid-template-rows: 60px 1fr 200px;
+            height: 100vh;
+            gap: 10px;
+            padding: 10px;
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            backdrop-filter: blur(10px);
+        }
+
+        .header h1 {
+            font-size: 24px;
+            background: linear-gradient(90deg, #00d4ff, #7b2cbf);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            background: #00ff88;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .status-text {
+            font-size: 14px;
+            color: #00ff88;
+        }
+
+        .sidebar-left {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 15px;
+            overflow-y: auto;
+            backdrop-filter: blur(10px);
+        }
+
+        .sidebar-right {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 15px;
+            overflow-y: auto;
+            backdrop-filter: blur(10px);
+        }
+
+        .map-container {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .bottom-panel {
+            grid-column: 1 / -1;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 15px;
+            backdrop-filter: blur(10px);
+            display: flex;
+            gap: 20px;
+        }
+
+        .section-title {
+            font-size: 16px;
+            color: #00d4ff;
+            margin-bottom: 15px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(0, 212, 255, 0.3);
+        }
+
+        .stat-card {
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+
+        .stat-card .label {
+            font-size: 12px;
+            color: #8892b0;
+        }
+
+        .stat-card .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #00d4ff;
+            margin-top: 4px;
+        }
+
+        .stat-card .unit {
+            font-size: 12px;
+            color: #8892b0;
+        }
+
+        .noise-type-distribution {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .noise-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 4px;
+        }
+
+        .noise-item .name {
+            font-size: 13px;
+        }
+
+        .noise-item .count {
+            font-size: 13px;
+            color: #00d4ff;
+            font-weight: bold;
+        }
+
+        .noise-traffic { border-left: 3px solid #ff6b6b; }
+        .noise-construction { border-left: 3px solid #feca57; }
+        .noise-horn { border-left: 3px solid #ff9ff3; }
+        .noise-ambient { border-left: 3px solid #54a0ff; }
+        .noise-unknown { border-left: 3px solid #636e72; }
+
+        .node-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .node-item {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 6px;
+            padding: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .node-item.online {
+            border-color: rgba(0, 255, 136, 0.3);
+        }
+
+        .node-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .node-name {
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .node-status {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .node-status.online {
+            background: #00ff88;
+        }
+
+        .node-status.offline {
+            background: #ff4757;
+        }
+
+        .node-info {
+            font-size: 11px;
+            color: #8892b0;
+        }
+
+        .realtime-events {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .event-item {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 6px;
+            padding: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .event-info {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .event-type {
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .event-node {
+            font-size: 11px;
+            color: #8892b0;
+        }
+
+        .event-db {
+            font-size: 18px;
+            font-weight: bold;
+            color: #00d4ff;
+        }
+
+        .bottom-stats {
+            display: flex;
+            gap: 20px;
+            min-width: 300px;
+        }
+
+        .bottom-stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 8px;
+            padding: 15px 25px;
+            min-width: 120px;
+        }
+
+        .bottom-stat .value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #00d4ff;
+        }
+
+        .bottom-stat .label {
+            font-size: 12px;
+            color: #8892b0;
+            margin-top: 4px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #00d4ff, #7b2cbf);
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(0, 212, 255, 0.3);
+        }
+
+        .btn.secondary {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(26, 26, 46, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            padding: 10px 15px;
+            z-index: 1000;
+        }
+
+        .legend-title {
+            font-size: 12px;
+            color: #00d4ff;
+            margin-bottom: 8px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+            margin-bottom: 4px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 8px;
+            border-radius: 2px;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0, 212, 255, 0.3);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(0, 212, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+        <div class="header">
+            <h1>🌍 环境噪声污染监测系统</h1>
+            <div class="controls">
+                <button class="btn secondary" onclick="refreshData()">刷新数据</button>
+                <button class="btn" onclick="downloadReport()">下载报告</button>
+            </div>
+            <div class="status-indicator">
+                <div class="status-dot" id="connectionStatus"></div>
+                <span class="status-text" id="connectionText">已连接</span>
+            </div>
+        </div>
+
+        <div class="sidebar-left">
+            <div class="section-title">📊 统计概览</div>
+            
+            <div class="stat-card">
+                <div class="label">总事件数</div>
+                <div class="value" id="totalEvents">0</div>
+            </div>
+
+            <div class="stat-card">
+                <div class="label">平均噪声</div>
+                <div class="value"><span id="avgDb">0</span><span class="unit"> dB</span></div>
+            </div>
+
+            <div class="stat-card">
+                <div class="label">最大噪声</div>
+                <div class="value"><span id="maxDb">0</span><span class="unit"> dB</span></div>
+            </div>
+
+            <div class="section-title">🎵 噪声类型分布</div>
+            <div class="noise-type-distribution" id="noiseDistribution">
+            </div>
+        </div>
+
+        <div class="map-container">
+            <div id="map"></div>
+            <div class="legend" id="heatmapLegend">
+                <div class="legend-title">噪声强度 (dB)</div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #00ff88;"></div>
+                    <span>40-60 (低)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #feca57;"></div>
+                    <span>60-80 (中)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ff6b6b;"></div>
+                    <span>80-100 (高)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ff4757;"></div>
+                    <span>100+ (危险)</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar-right">
+            <div class="section-title">📡 监测节点</div>
+            <div class="node-list" id="nodeList">
+            </div>
+        </div>
+
+        <div class="bottom-panel">
+            <div class="bottom-stats">
+                <div class="bottom-stat">
+                    <div class="value" id="activeNodes">0</div>
+                    <div class="label">活跃节点</div>
+                </div>
+                <div class="bottom-stat">
+                    <div class="value" id="todayEvents">0</div>
+                    <div class="label">今日事件</div>
+                </div>
+                <div class="bottom-stat">
+                    <div class="value" id="currentTime">--:--:--</div>
+                    <div class="label">当前时间</div>
+                </div>
+            </div>
+            
+            <div style="flex: 1; display: flex; flex-direction: column;">
+                <div class="section-title" style="margin-bottom: 10px;">⚡ 实时事件</div>
+                <div class="realtime-events" id="realtimeEvents">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SERVER_URL = 'http://localhost:5000';
+        let map;
+        let heatmapLayer;
+        let socket;
+        let markers = {};
+        let eventQueue = [];
+
+        const NOISE_NAMES = {
+            'traffic': '交通噪声',
+            'construction': '施工噪声',
+            'horn': '鸣笛噪声',
+            'ambient': '环境噪声',
+            'unknown': '未知噪声'
+        };
+
+        const NOISE_COLORS = {
+            'traffic': '#ff6b6b',
+            'construction': '#feca57',
+            'horn': '#ff9ff3',
+            'ambient': '#54a0ff',
+            'unknown': '#636e72'
+        };
+
+        function initMap() {
+            map = L.map('map').setView([31.230416, 121.473701], 14);
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+
+            heatmapLayer = L.heatLayer([], {
+                radius: 35,
+                blur: 15,
+                maxZoom: 18,
+                gradient: {
+                    0.4: '#00ff88',
+                    0.6: '#feca57',
+                    0.8: '#ff6b6b',
+                    1.0: '#ff4757'
+                }
+            }).addTo(map);
+        }
+
+        function connectWebSocket() {
+            socket = io(SERVER_URL, {
+                transports: ['websocket', 'polling']
+            });
+
+            socket.on('connect', () => {
+                updateConnectionStatus(true);
+                console.log('WebSocket connected');
+            });
+
+            socket.on('disconnect', () => {
+                updateConnectionStatus(false);
+                console.log('WebSocket disconnected');
+            });
+
+            socket.on('noise_event', (data) => {
+                handleRealtimeEvent(data);
+            });
+        }
+
+        function updateConnectionStatus(connected) {
+            const statusDot = document.getElementById('connectionStatus');
+            const statusText = document.getElementById('connectionText');
+            
+            if (connected) {
+                statusDot.style.background = '#00ff88';
+                statusText.textContent = '已连接';
+                statusText.style.color = '#00ff88';
+            } else {
+                statusDot.style.background = '#ff4757';
+                statusText.textContent = '未连接';
+                statusText.style.color = '#ff4757';
+            }
+        }
+
+        async function loadInitialData() {
+            await Promise.all([
+                loadNodes(),
+                loadHeatmapData(),
+                loadStatistics()
+            ]);
+        }
+
+        async function loadNodes() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/nodes`);
+                const nodes = await response.json();
+                renderNodes(nodes);
+                updateNodeMarkers(nodes);
+            } catch (error) {
+                console.error('Failed to load nodes:', error);
+            }
+        }
+
+        function renderNodes(nodes) {
+            const nodeList = document.getElementById('nodeList');
+            nodeList.innerHTML = '';
+
+            const now = Date.now();
+            nodes.forEach(node => {
+                const lastSeen = new Date(node.last_seen).getTime();
+                const isOnline = (now - lastSeen) < 300000;
+
+                const nodeItem = document.createElement('div');
+                nodeItem.className = `node-item ${isOnline ? 'online' : ''}`;
+                nodeItem.innerHTML = `
+                    <div class="node-header">
+                        <span class="node-name">${node.name}</span>
+                        <div class="node-status ${isOnline ? 'online' : 'offline'}"></div>
+                    </div>
+                    <div class="node-info">ID: ${node.id}</div>
+                    <div class="node-info">位置: (${node.latitude?.toFixed(4) || 0}, ${node.longitude?.toFixed(4) || 0})</div>
+                    <div class="node-info">最后活跃: ${new Date(node.last_seen).toLocaleString('zh-CN')}</div>
+                `;
+                nodeList.appendChild(nodeItem);
+            });
+
+            document.getElementById('activeNodes').textContent = nodes.filter(n => {
+                const lastSeen = new Date(n.last_seen).getTime();
+                return (now - lastSeen) < 300000;
+            }).length;
+        }
+
+        function updateNodeMarkers(nodes) {
+            nodes.forEach(node => {
+                if (markers[node.id]) {
+                    map.removeLayer(markers[node.id]);
+                }
+
+                const lastSeen = new Date(node.last_seen).getTime();
+                const isOnline = (Date.now() - lastSeen) < 300000;
+                const color = isOnline ? '#00ff88' : '#636e72';
+
+                const icon = L.divIcon({
+                    className: 'custom-marker',
+                    html: `<div style="
+                        width: 16px;
+                        height: 16px;
+                        background: ${color};
+                        border: 2px solid white;
+                        border-radius: 50%;
+                        box-shadow: 0 0 10px ${color};
+                    "></div>`,
+                    iconSize: [16, 16],
+                    iconAnchor: [8, 8]
+                });
+
+                markers[node.id] = L.marker([node.latitude, node.longitude], { icon })
+                    .bindPopup(`
+                        <strong>${node.name}</strong><br>
+                        ID: ${node.id}<br>
+                        状态: ${isOnline ? '在线' : '离线'}
+                    `)
+                    .addTo(map);
+            });
+        }
+
+        async function loadHeatmapData() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/heatmap?hours=1`);
+                const data = await response.json();
+                
+                const heatmapData = data.map(item => [
+                    item.latitude,
+                    item.longitude,
+                    item.intensity
+                ]);
+                
+                heatmapLayer.setLatLngs(heatmapData);
+            } catch (error) {
+                console.error('Failed to load heatmap:', error);
+            }
+        }
+
+        async function loadStatistics() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/statistics?hours=24`);
+                const stats = await response.json();
+                
+                document.getElementById('totalEvents').textContent = stats.overall.total_events || 0;
+                document.getElementById('avgDb').textContent = (stats.overall.avg_db || 0).toFixed(1);
+                document.getElementById('maxDb').textContent = (stats.overall.max_db || 0).toFixed(1);
+                document.getElementById('todayEvents').textContent = stats.overall.total_events || 0;
+                
+                renderNoiseDistribution(stats.by_type);
+            } catch (error) {
+                console.error('Failed to load statistics:', error);
+            }
+        }
+
+        function renderNoiseDistribution(distribution) {
+            const container = document.getElementById('noiseDistribution');
+            container.innerHTML = '';
+
+            const allTypes = ['traffic', 'construction', 'horn', 'ambient', 'unknown'];
+            const typeData = {};
+            
+            distribution.forEach(item => {
+                typeData[item.noise_type] = item.count;
+            });
+
+            allTypes.forEach(type => {
+                const count = typeData[type] || 0;
+                const item = document.createElement('div');
+                item.className = `noise-item noise-${type}`;
+                item.innerHTML = `
+                    <span class="name">${NOISE_NAMES[type]}</span>
+                    <span class="count">${count}</span>
+                `;
+                container.appendChild(item);
+            });
+        }
+
+        function handleRealtimeEvent(data) {
+            addToEventQueue(data);
+            updateHeatmap(data);
+            updateStatsRealtime(data);
+        }
+
+        function addToEventQueue(data) {
+            const eventsContainer = document.getElementById('realtimeEvents');
+            
+            const eventItem = document.createElement('div');
+            eventItem.className = 'event-item';
+            eventItem.style.borderLeft = `4px solid ${NOISE_COLORS[data.noise_type]}`;
+            
+            const time = new Date(data.timestamp).toLocaleTimeString('zh-CN');
+            
+            eventItem.innerHTML = `
+                <div class="event-info">
+                    <span class="event-type" style="color: ${NOISE_COLORS[data.noise_type]}">
+                        ${NOISE_NAMES[data.noise_type]}
+                    </span>
+                    <span class="event-node">${data.node_id} | ${time}</span>
+                </div>
+                <span class="event-db">${data.db_level.toFixed(1)} dB</span>
+            `;
+
+            eventsContainer.insertBefore(eventItem, eventsContainer.firstChild);
+
+            while (eventsContainer.children.length > 20) {
+                eventsContainer.removeChild(eventsContainer.lastChild);
+            }
+        }
+
+        function updateHeatmap(data) {
+            if (data.latitude && data.longitude) {
+                const intensity = (data.db_level || 60) / 120;
+                const currentData = heatmapLayer.getLatLngs ? heatmapLayer.getLatLngs() : [];
+                
+                if (currentData.length > 100) {
+                    currentData.shift();
+                }
+                
+                currentData.push([data.latitude, data.longitude, intensity]);
+                heatmapLayer.setLatLngs(currentData);
+            }
+        }
+
+        function updateStatsRealtime(data) {
+            const totalEl = document.getElementById('totalEvents');
+            const currentTotal = parseInt(totalEl.textContent) || 0;
+            totalEl.textContent = currentTotal + 1;
+
+            const todayEl = document.getElementById('todayEvents');
+            const currentToday = parseInt(todayEl.textContent) || 0;
+            todayEl.textContent = currentToday + 1;
+
+            const maxEl = document.getElementById('maxDb');
+            const currentMax = parseFloat(maxEl.textContent) || 0;
+            if (data.db_level > currentMax) {
+                maxEl.textContent = data.db_level.toFixed(1);
+            }
+        }
+
+        function updateTime() {
+            const now = new Date();
+            document.getElementById('currentTime').textContent = now.toLocaleTimeString('zh-CN');
+        }
+
+        async function refreshData() {
+            await loadInitialData();
+        }
+
+        async function downloadReport() {
+            try {
+                window.open(`${SERVER_URL}/api/report/download?hours=24`, '_blank');
+            } catch (error) {
+                console.error('Failed to download report:', error);
+                alert('下载报告失败');
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            connectWebSocket();
+            loadInitialData();
+            
+            setInterval(updateTime, 1000);
+            setInterval(loadStatistics, 30000);
+            setInterval(loadNodes, 30000);
+            setInterval(loadHeatmapData, 60000);
+        });
+    </script>
+</body>
+</html>

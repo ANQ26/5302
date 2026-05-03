@@ -1,0 +1,159 @@
+{
+  "node": {
+    "id": "node_001",
+    "name": "主干道监测节点",
+    "latitude": 31.230416,
+    "longitude": 121.473701,
+    "location_name": "上海市黄浦区南京东路"
+  },
+
+  "audio": {
+    "sample_rate": 16000,
+    "channels": 1,
+    "chunk_size": 1024,
+    "capture_duration": 1.0,
+    "device_index": null
+  },
+
+  "microphone_array": {
+    "enabled": true,
+    "num_mics": 4,
+    "spacing_meters": 0.1,
+    "speed_of_sound": 343.0,
+    "array_type": "circular",
+    "tdoa_window_size": 0.5,
+    "gcc_phat_max_delay": 50
+  },
+
+  "detection": {
+    "db_threshold": 45.0,
+    "db_critical": 85.0,
+    "min_confidence": 0.6,
+    "detection_interval": 0.5,
+    "cooldown_seconds": 2.0,
+    "continuous_events_threshold": 3
+  },
+
+  "classification": {
+    "model_type": "yamnet",
+    "model_path": "models/yamnet.tflite",
+    "classes_path": "models/yamnet_classes.json",
+    "use_tflite": true,
+    "num_threads": 2,
+    "enable_heuristic_fallback": true
+  },
+
+  "preprocessing": {
+    "enabled": true,
+    "noise_reduction": {
+      "enabled": true,
+      "method": "spectral_gating",
+      "noise_floor_estimation_frames": 10
+    },
+    "filtering": {
+      "enabled": true,
+      "highpass_hz": 20.0,
+      "lowpass_hz": 8000.0
+    },
+    "normalization": {
+      "enabled": true,
+      "target_rms": 0.1
+    }
+  },
+
+  "mqtt": {
+    "enabled": true,
+    "broker_host": "localhost",
+    "broker_port": 1883,
+    "broker_port_tls": 8883,
+    "use_tls": false,
+    "username": "edge_node",
+    "password": "edge_secret_2024",
+    "client_id": "noise_node_${node_id}",
+    "keepalive": 60,
+    "qos": 1,
+    "reconnect_attempts": -1,
+    "reconnect_delay_min": 1,
+    "reconnect_delay_max": 60,
+    
+    "topics": {
+      "events": "noise/v1/events/${node_id}",
+      "telemetry": "noise/v1/telemetry/${node_id}",
+      "status": "noise/v1/status/${node_id}",
+      "commands": "noise/v1/commands/${node_id}"
+    }
+  },
+
+  "http": {
+    "enabled": false,
+    "server_url": "http://localhost:5000",
+    "api_key": "api_key_here",
+    "timeout": 10,
+    "max_retries": 3
+  },
+
+  "cache": {
+    "enabled": true,
+    "max_size_mb": 100,
+    "max_age_hours": 24,
+    "batch_size": 10,
+    "flush_interval_seconds": 5,
+    "retry_on_failure": true,
+    "retry_delay_seconds": 30
+  },
+
+  "storage": {
+    "local_db_enabled": true,
+    "db_path": "data/noise_events.db",
+    "max_events_per_hour": 1000,
+    "retention_days": 7,
+    "enable_rotation": true
+  },
+
+  "security": {
+    "encryption": {
+      "enabled": true,
+      "algorithm": "AES-256-GCM",
+      "key": "32_byte_secret_key_here_123456",
+      "iv_length": 12
+    },
+    "authentication": {
+      "enabled": true,
+      "token_renewal_hours": 24,
+      "jwt_secret": "jwt_signing_secret_key_here"
+    },
+    "data_anonymization": {
+      "enabled": false,
+      "hash_location": false
+    }
+  },
+
+  "logging": {
+    "level": "INFO",
+    "file_enabled": true,
+    "file_path": "logs/node.log",
+    "max_file_size_mb": 50,
+    "backup_count": 5,
+    "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    "enable_console": true,
+    "log_to_mqtt": false
+  },
+
+  "health_monitoring": {
+    "enabled": true,
+    "check_interval_seconds": 30,
+    "cpu_threshold_percent": 90,
+    "memory_threshold_percent": 90,
+    "disk_threshold_percent": 90,
+    "restart_on_failure": true,
+    "max_restart_count": 5,
+    "restart_window_minutes": 60
+  },
+
+  "simulation": {
+    "enabled": false,
+    "interval_min": 1,
+    "interval_max": 3,
+    "noise_types": ["traffic", "construction", "horn", "ambient"]
+  }
+}
